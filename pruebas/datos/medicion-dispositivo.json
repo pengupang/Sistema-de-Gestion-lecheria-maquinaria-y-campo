@@ -1,0 +1,8 @@
+{
+  "_ayuda": "Para PD-05. Copia aquí los parámetros que el ESP32 envía a registrar_medicion (los mismos nombres). En campo_token pon el nombre del parámetro del token. Mientras quede la palabra COMPLETAR, PD-05 se omite.",
+  "funcion": "registrar_medicion",
+  "campo_token": "COMPLETAR_nombre_del_parametro_token",
+  "parametros": {
+    "COMPLETAR_parametro": "COMPLETAR_valor"
+  }
+}

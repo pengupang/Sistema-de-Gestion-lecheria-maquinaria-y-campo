@@ -1,12 +1,36 @@
-﻿import { useEffect, useState } from "react"
+﻿
+import { useEffect, useState } from "react"
 import { supabase } from "@/lib/supabase"
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts"
+import { useAuth } from "@/context/AuthContext"
+import { traerTodo } from "@/services/db"
+
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer
+} from "recharts"
+
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+
 import {
-  Leaf, FlaskConical, Zap, TestTube, Droplets, Thermometer,
-  ShieldAlert, Info, User, Clock, FileText
+  Leaf,
+  FlaskConical,
+  Zap,
+  TestTube,
+  Droplets,
+  Thermometer,
+  ShieldAlert,
+  Info,
+  User,
+  Clock,
+  FileText
 } from "lucide-react"
+
 import { MetricaCard } from "@/components/ui/MetricaCard"
 import { SearchableSelect } from "@/components/SearchableSelect"
 import { MapaTerreno } from "@/components/MapaTerreno"
@@ -14,17 +38,22 @@ import { generarRecomendacion } from "@/lib/groq"
 
 function formatFecha(fechaISO) {
   const d = new Date(fechaISO)
-  return d.toLocaleDateString("es-CL", { day: "2-digit", month: "2-digit" })
+
+  return d.toLocaleDateString("es-CL", {
+    day: "2-digit",
+    month: "2-digit"
+  })
 }
 
-// Mediciones por terreno: última lectura de la sonda de suelo, historial y diagnóstico IA (antes "PlantCare")
 function MedicionesTerreno() {
-  const [clientes, setClientes] = useState([])
-  const [loadingClientes, setLoadingClientes] = useState(true)
 
-  const [clienteSeleccionado, setClienteSeleccionado] = useState(null)
+  const { contexto } = useAuth()
+  const empresaId = contexto?.empresaId
+
   const [terrenos, setTerrenos] = useState([])
-  const [loadingTerrenos, setLoadingTerrenos] = useState(false)
+  const [loadingTerrenos, setLoadingTerrenos] = useState(true)
+  const [errorTerrenos, setErrorTerrenos] = useState("")
+  const [errorMediciones, setErrorMediciones] = useState("")
 
   const [terrenoSeleccionado, setTerrenoSeleccionado] = useState(null)
   const [ultimaMedicion, setUltimaMedicion] = useState(null)
@@ -33,259 +62,616 @@ function MedicionesTerreno() {
 
   const [variableHistorial, setVariableHistorial] = useState("nitrogeno")
 
-  // Estado del panel de IA
+  // Estados del panel de IA
+
   const [observaciones, setObservaciones] = useState("")
   const [recomendacion, setRecomendacion] = useState(null)
   const [loadingIA, setLoadingIA] = useState(false)
   const [errorIA, setErrorIA] = useState("")
 
-  useEffect(() => {
-    const cargarClientes = async () => {
-      setLoadingClientes(true)
-      const { data, error } = await supabase.from("clientes_plantcare").select("id, nombre").order("nombre")
-      if (!error) setClientes(data || [])
-      setLoadingClientes(false)
-    }
-    cargarClientes()
-  }, [])
+  // Cargar terrenos de la empresa activa
 
   useEffect(() => {
-    if (!clienteSeleccionado) {
-      setTerrenos([])
-      setTerrenoSeleccionado(null)
+
+    let cancelado = false
+
+    setTerrenos([])
+    setTerrenoSeleccionado(null)
+    setErrorTerrenos("")
+
+    if (!empresaId) {
+      setLoadingTerrenos(false)
       return
     }
-    const cargarTerrenos = async () => {
-      setLoadingTerrenos(true)
-      setTerrenoSeleccionado(null)
-      const { data, error } = await supabase
+
+    setLoadingTerrenos(true)
+
+    traerTodo(() =>
+      supabase
         .from("terrenos")
         .select("id, nombre, coordenadas_centro")
-        .eq("cliente_id", clienteSeleccionado.id)
+        .eq("empresa_id", empresaId)
         .order("nombre")
-      if (!error) setTerrenos(data || [])
-      setLoadingTerrenos(false)
-    }
-    cargarTerrenos()
-  }, [clienteSeleccionado])
+        .order("id")
+    )
+      .then((data) => {
+        if (!cancelado) {
+          setTerrenos(data)
+        }
+      })
+      .catch((error) => {
+        if (!cancelado) {
+          setErrorTerrenos(error.message)
+        }
+      })
+      .finally(() => {
+        if (!cancelado) {
+          setLoadingTerrenos(false)
+        }
+      })
 
-  // Al cambiar de terreno, limpiar el diagnóstico anterior
+    return () => {
+      cancelado = true
+    }
+
+  }, [empresaId])
+
+  // Limpiar el diagnostico al cambiar de terreno
+
   useEffect(() => {
+
     setRecomendacion(null)
     setErrorIA("")
     setObservaciones("")
+
   }, [terrenoSeleccionado])
 
+  // Cargar mediciones e historial
+
   useEffect(() => {
-    if (!terrenoSeleccionado) {
-      setUltimaMedicion(null)
-      setHistorial([])
+
+    let cancelado = false
+
+    setUltimaMedicion(null)
+    setHistorial([])
+    setErrorMediciones("")
+
+    if (!empresaId || !terrenoSeleccionado) {
+      setLoadingMediciones(false)
       return
     }
+
     const cargarMediciones = async () => {
+
       setLoadingMediciones(true)
 
-      const { data: ultima } = await supabase
-        .from("mediciones")
-        .select("*")
-        .eq("terreno_id", terrenoSeleccionado.id)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      setUltimaMedicion(ultima ?? null)
+      try {
 
-      const { data: serie } = await supabase
-        .from("mediciones")
-        .select(`created_at, ${variableHistorial}`)
-        .eq("terreno_id", terrenoSeleccionado.id)
-        .order("created_at", { ascending: true })
-        .limit(20)
+        const [ultima, serie] = await Promise.all([
 
-      setHistorial(
-        (serie ?? []).map((m) => ({
-          fecha: formatFecha(m.created_at),
-          valor: m[variableHistorial],
-        }))
-      )
+          supabase
+            .from("mediciones")
+            .select("*")
+            .eq("empresa_id", empresaId)
+            .eq("terreno_id", terrenoSeleccionado.id)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
 
-      setLoadingMediciones(false)
+          supabase
+            .from("mediciones")
+            .select(`created_at, ${variableHistorial}`)
+            .eq("empresa_id", empresaId)
+            .eq("terreno_id", terrenoSeleccionado.id)
+            .order("created_at", { ascending: false })
+            .limit(20)
+
+        ])
+
+        if (ultima.error) throw ultima.error
+        if (serie.error) throw serie.error
+
+        if (!cancelado) {
+
+          setUltimaMedicion(ultima.data ?? null)
+
+          setHistorial(
+            (serie.data ?? [])
+              .slice()
+              .reverse()
+              .map((m) => ({
+                fecha: formatFecha(m.created_at),
+                valor: m[variableHistorial]
+              }))
+          )
+
+        }
+
+      } catch (error) {
+
+        if (!cancelado) {
+          setErrorMediciones(
+            error.message || "No se pudieron cargar las mediciones."
+          )
+        }
+
+      } finally {
+
+        if (!cancelado) {
+          setLoadingMediciones(false)
+        }
+
+      }
     }
+
     cargarMediciones()
-  }, [terrenoSeleccionado, variableHistorial])
+
+    return () => {
+      cancelado = true
+    }
+
+  }, [empresaId, terrenoSeleccionado, variableHistorial])
+
+  // Generar recomendaciones con IA
 
   const obtenerRecomendacion = async () => {
-  if (!terrenoSeleccionado || !ultimaMedicion) return
-  setLoadingIA(true)
-  setErrorIA("")
-  setRecomendacion(null)
-  try {
-    // 1) Se pasa el id del terreno (UUID), no la medición
-    const resultado = await generarRecomendacion(terrenoSeleccionado.id, observaciones)
 
-    // 2) generarRecomendacion devuelve { recomendacion, clima }:
-    //    el panel solo necesita la parte de la recomendación
-    setRecomendacion(resultado.recomendacion)
-  } catch (err) {
-    console.error(err)
-    setErrorIA(err.message || "No se pudo generar la recomendación. Intenta nuevamente.")
-  } finally {
-    setLoadingIA(false)
+    if (!terrenoSeleccionado || !ultimaMedicion) return
+
+    setLoadingIA(true)
+    setErrorIA("")
+    setRecomendacion(null)
+
+    try {
+
+      const resultado = await generarRecomendacion(
+        terrenoSeleccionado.id,
+        observaciones
+      )
+
+      setRecomendacion(resultado.recomendacion)
+
+    } catch (err) {
+
+      console.error(err)
+
+      setErrorIA(
+        err.message ||
+        "No se pudo generar la recomendación. Intenta nuevamente."
+      )
+
+    } finally {
+
+      setLoadingIA(false)
+
+    }
   }
-}
+
+  // Configuracion de sensores
 
   const metricasConfig = [
-    { titulo: "Nitrógeno (N)", campo: "nitrogeno", unidad: "kg/ha", Icono: Leaf },
-    { titulo: "Fósforo (P)", campo: "fosforo", unidad: "kg/ha", Icono: FlaskConical },
-    { titulo: "Potasio (K)", campo: "potasio", unidad: "kg/ha", Icono: Zap },
-    { titulo: "pH", campo: "ph", unidad: "pH", Icono: TestTube },
-    { titulo: "Humedad", campo: "humedad_suelo", unidad: "%", Icono: Droplets },
-    { titulo: "Temperatura", campo: "temperatura_suelo", unidad: "°C", Icono: Thermometer },
-    { titulo: "Conductividad", campo: "ec", unidad: "dS/m", Icono: Zap },
-    { titulo: "Humedad Ambiente", campo: "humedad_ambiente", unidad: "%", Icono: Droplets },
-    { titulo: "Temperatura Ambiente", campo: "temperatura_ambiente", unidad: "°C", Icono: Thermometer },
+    {
+      titulo: "Nitrógeno (N)",
+      campo: "nitrogeno",
+      unidad: "kg/ha",
+      Icono: Leaf
+    },
+    {
+      titulo: "Fósforo (P)",
+      campo: "fosforo",
+      unidad: "kg/ha",
+      Icono: FlaskConical
+    },
+    {
+      titulo: "Potasio (K)",
+      campo: "potasio",
+      unidad: "kg/ha",
+      Icono: Zap
+    },
+    {
+      titulo: "pH",
+      campo: "ph",
+      unidad: "pH",
+      Icono: TestTube
+    },
+    {
+      titulo: "Humedad",
+      campo: "humedad_suelo",
+      unidad: "%",
+      Icono: Droplets
+    },
+    {
+      titulo: "Temperatura",
+      campo: "temperatura_suelo",
+      unidad: "°C",
+      Icono: Thermometer
+    },
+    {
+      titulo: "Conductividad",
+      campo: "ec",
+      unidad: "dS/m",
+      Icono: Zap
+    },
+    {
+      titulo: "Humedad Ambiente",
+      campo: "humedad_ambiente",
+      unidad: "%",
+      Icono: Droplets
+    },
+    {
+      titulo: "Temperatura Ambiente",
+      campo: "temperatura_ambiente",
+      unidad: "°C",
+      Icono: Thermometer
+    }
   ]
 
   return (
+
     <div>
+
+      {/* Encabezado y selector de terrenos */}
+
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="text-lg font-bold text-slate-800">Suelo por terreno y recomendación IA</h2>
+
+        <h2 className="text-lg font-bold text-slate-800">
+          Suelo por terreno y recomendación IA
+        </h2>
 
         <div className="flex flex-wrap gap-2">
-          <SearchableSelect
-            items={clientes}
-            value={clienteSeleccionado}
-            onChange={(cliente) => setClienteSeleccionado(cliente)}
-            placeholder={loadingClientes ? "Cargando clientes..." : "Seleccionar cliente"}
-            searchPlaceholder="Buscar cliente..."
-            disabled={loadingClientes}
-          />
 
           <SearchableSelect
             items={terrenos}
             value={terrenoSeleccionado}
             onChange={(terreno) => setTerrenoSeleccionado(terreno)}
-            placeholder={!clienteSeleccionado ? "Elegí un cliente primero" : "Seleccionar Terreno"}
+            placeholder={
+              loadingTerrenos
+                ? "Cargando terrenos..."
+                : "Seleccionar terreno"
+            }
             searchPlaceholder="Buscar terreno..."
-            disabled={!clienteSeleccionado || loadingTerrenos}
+            disabled={loadingTerrenos || !empresaId || loadingIA}
           />
+
         </div>
+
       </div>
 
+      {/* Mensajes de error */}
+
+      {errorTerrenos && (
+        <p className="text-red-600 text-sm mb-4">
+          {errorTerrenos}
+        </p>
+      )}
+
+      {errorMediciones && (
+        <p className="text-red-600 text-sm mb-4">
+          {errorMediciones}
+        </p>
+      )}
+
+      {!loadingTerrenos &&
+        !errorTerrenos &&
+        terrenos.length === 0 && (
+
+          <p className="text-slate-500 text-sm mb-4">
+            No hay terrenos registrados en la empresa activa.
+          </p>
+
+        )}
+
       {!terrenoSeleccionado && (
+
         <div className="mb-6 rounded-2xl bg-amber-50 p-4 border border-amber-200/80 text-amber-800 text-sm shadow-sm flex items-center gap-3">
+
           <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />
-          <span>Selecciona un cliente y un terreno específico para consultar las mediciones en la base de datos.</span>
+
+          <span>
+            Selecciona un terreno para consultar sus mediciones.
+          </span>
+
         </div>
+
       )}
 
       {terrenoSeleccionado && loadingMediciones && (
-        <p className="text-gray-500 mb-4 text-sm font-medium">Consultando registros en Supabase...</p>
+
+        <p className="text-gray-500 mb-4 text-sm font-medium">
+          Consultando registros en Supabase...
+        </p>
+
       )}
 
-      {terrenoSeleccionado && !loadingMediciones && !ultimaMedicion && (
-        <div className="mb-6 rounded-2xl bg-white p-6 border border-slate-200 text-slate-600 text-sm shadow-sm flex items-center justify-center gap-2.5">
-          <Info className="w-5 h-5 text-emerald-700 shrink-0" />
-          <span>Este terreno no cuenta con registros de mediciones en la base de datos actualmente.</span>
-        </div>
-      )}
+      {terrenoSeleccionado &&
+        !loadingMediciones &&
+        !errorMediciones &&
+        !ultimaMedicion && (
+
+          <div className="mb-6 rounded-2xl bg-white p-6 border border-slate-200 text-slate-600 text-sm shadow-sm flex items-center justify-center gap-2.5">
+
+            <Info className="w-5 h-5 text-emerald-700 shrink-0" />
+
+            <span>
+              Este terreno no cuenta con registros de mediciones.
+            </span>
+
+          </div>
+
+        )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Columna Izquierda (2/3): Métricas, Gráfico y Mapa */}
+
+        {/* Columna izquierda */}
+
         <div className="lg:col-span-2 flex flex-col gap-6">
+
+          {/* Tarjetas de sensores */}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+
             {metricasConfig.map((m) => (
+
               <MetricaCard
                 key={m.campo}
                 titulo={m.titulo}
                 campo={m.campo}
                 unidad={m.unidad}
                 Icono={m.Icono}
-                valor={ultimaMedicion ? ultimaMedicion[m.campo] : null}
+                valor={
+                  ultimaMedicion
+                    ? ultimaMedicion[m.campo]
+                    : null
+                }
               />
+
             ))}
+
           </div>
 
-          {/* Gráfico de Historial con Selector de Parámetro */}
+          {/* Historial de mediciones */}
+
           <div className="rounded-2xl bg-white p-6 shadow-sm border border-slate-200/60">
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-              <h2 className="text-base font-bold text-slate-800">Historial de Mediciones</h2>
+
+              <h2 className="text-base font-bold text-slate-800">
+                Historial de Mediciones
+              </h2>
 
               <div className="w-full sm:w-64">
+
                 <SearchableSelect
-                  items={metricasConfig.map(m => ({ id: m.campo, nombre: m.titulo }))}
-                  value={metricasConfig.find(m => m.campo === variableHistorial) ? { id: variableHistorial, nombre: metricasConfig.find(m => m.campo === variableHistorial).titulo } : null}
-                  onChange={(item) => setVariableHistorial(item ? item.id : 'nitrogeno')}
+
+                  items={metricasConfig.map((m) => ({
+                    id: m.campo,
+                    nombre: m.titulo
+                  }))}
+
+                  value={
+                    metricasConfig.find(
+                      (m) => m.campo === variableHistorial
+                    )
+                      ? {
+                          id: variableHistorial,
+                          nombre: metricasConfig.find(
+                            (m) => m.campo === variableHistorial
+                          ).titulo
+                        }
+                      : null
+                  }
+
+                  onChange={(item) =>
+                    setVariableHistorial(
+                      item ? item.id : "nitrogeno"
+                    )
+                  }
+
                   placeholder="Seleccionar parámetro"
-                  disabled={!terrenoSeleccionado}
+                  disabled={!terrenoSeleccionado || loadingIA}
                   showSearch={false}
+
                 />
+
               </div>
+
             </div>
 
-            {!terrenoSeleccionado && <p className="text-gray-500 text-sm">Seleccioná un cliente y un terreno para ver su historial.</p>}
-            {terrenoSeleccionado && loadingMediciones && <p className="text-gray-500 text-sm">Cargando...</p>}
-            {terrenoSeleccionado && !loadingMediciones && historial.length === 0 && (
-              <p className="text-gray-500 text-sm">Este terreno todavía no tiene mediciones registradas.</p>
+            {!terrenoSeleccionado && (
+
+              <p className="text-gray-500 text-sm">
+                Selecciona un terreno para ver su historial.
+              </p>
+
             )}
-            {terrenoSeleccionado && !loadingMediciones && historial.length > 0 && (
-              <ResponsiveContainer width="100%" height={260}>
-                <LineChart data={historial}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                  <XAxis dataKey="fecha" stroke="#64748b" />
-                  <YAxis stroke="#64748b" />
-                  <Tooltip />
-                  <Line type="monotone" dataKey="valor" stroke="#16a34a" strokeWidth={2} />
-                </LineChart>
-              </ResponsiveContainer>
+
+            {terrenoSeleccionado && loadingMediciones && (
+
+              <p className="text-gray-500 text-sm">
+                Cargando...
+              </p>
+
             )}
+
+            {terrenoSeleccionado &&
+              !loadingMediciones &&
+              historial.length === 0 && (
+
+                <p className="text-gray-500 text-sm">
+                  Este terreno todavía no tiene mediciones registradas.
+                </p>
+
+              )}
+
+            {terrenoSeleccionado &&
+              !loadingMediciones &&
+              historial.length > 0 && (
+
+                <ResponsiveContainer width="100%" height={260}>
+
+                  <LineChart data={historial}>
+
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="#f1f5f9"
+                    />
+
+                    <XAxis
+                      dataKey="fecha"
+                      stroke="#64748b"
+                    />
+
+                    <YAxis stroke="#64748b" />
+
+                    <Tooltip />
+
+                    <Line
+                      type="monotone"
+                      dataKey="valor"
+                      stroke="#16a34a"
+                      strokeWidth={2}
+                    />
+
+                  </LineChart>
+
+                </ResponsiveContainer>
+
+              )}
+
           </div>
 
-          {/* Mapa de ubicación del terreno */}
+          {/* Mapa del terreno */}
+
           <MapaTerreno terreno={terrenoSeleccionado} />
+
         </div>
 
-        {/* Columna Derecha Lateral (1/3): Control Operativo y Bitácora IA */}
+        {/* Columna derecha */}
+
         <div className="lg:col-span-1 flex flex-col gap-6">
 
-          {/* Módulo de Trazabilidad y Visita a Terreno (HU-ADM-03) */}
+          {/* Control operativo */}
+
           <div className="rounded-2xl bg-white p-5 shadow-sm border border-slate-200/60">
+
             <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100">
+
               <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+
                 <User className="w-4 h-4" />
+
               </div>
+
               <div>
-                <h3 className="font-bold text-slate-800 text-sm">Control Operativo</h3>
-                <p className="text-xs text-slate-500">Trazabilidad de Inspección</p>
+
+                <h3 className="font-bold text-slate-800 text-sm">
+                  Control Operativo
+                </h3>
+
+                <p className="text-xs text-slate-500">
+                  Trazabilidad de Inspección
+                </p>
+
               </div>
+
             </div>
 
             {!terrenoSeleccionado ? (
+
               <p className="text-xs text-slate-500 py-4 text-center">
-                Selecciona un terreno para ver los datos de la visita técnica.
+
+                Selecciona un terreno para consultar sus datos.
+
               </p>
+
             ) : (
+
               <div className="space-y-3 text-xs">
+
                 <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                  <span className="text-slate-500 flex items-center gap-1.5 font-medium"><User className="w-3.5 h-3.5 text-slate-400" /> Técnico a cargo:</span>
-                  {/* TODO: Vincular con columna tecnico_responsable en Supabase */}
-                  <span className="font-semibold text-slate-700">Administrador / IoT</span>
+
+                  <span className="text-slate-500 flex items-center gap-1.5 font-medium">
+
+                    <User className="w-3.5 h-3.5 text-slate-400" />
+
+                    Terreno:
+
+                  </span>
+
+                  <span className="font-semibold text-slate-700">
+
+                    {terrenoSeleccionado.nombre}
+
+                  </span>
+
                 </div>
 
                 <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                  <span className="text-slate-500 flex items-center gap-1.5 font-medium"><Clock className="w-3.5 h-3.5 text-slate-400" /> Sincronización:</span>
-                  <span className="font-semibold text-slate-700">
-                    {ultimaMedicion?.created_at ? new Date(ultimaMedicion.created_at).toLocaleDateString("es-CL") : "N/A"}
+
+                  <span className="text-slate-500 flex items-center gap-1.5 font-medium">
+
+                    <User className="w-3.5 h-3.5 text-slate-400" />
+
+                    Origen:
+
                   </span>
+
+                  <span className="font-semibold text-slate-700">
+
+                    {
+                      ultimaMedicion
+                        ? ultimaMedicion.dispositivo_id
+                          ? "Dispositivo IoT"
+                          : "Registro sin dispositivo"
+                        : "Sin mediciones"
+                    }
+
+                  </span>
+
                 </div>
+
+                <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+
+                  <span className="text-slate-500 flex items-center gap-1.5 font-medium">
+
+                    <Clock className="w-3.5 h-3.5 text-slate-400" />
+
+                    Última medición:
+
+                  </span>
+
+                  <span className="font-semibold text-slate-700">
+
+                    {
+                      ultimaMedicion?.created_at
+                        ? new Date(
+                            ultimaMedicion.created_at
+                          ).toLocaleDateString("es-CL")
+                        : "N/A"
+                    }
+
+                  </span>
+
+                </div>
+
               </div>
+
             )}
+
           </div>
 
-          {/* Bloque de Observaciones y Generación de Diagnóstico IA */}
+          {/* Observaciones tecnicas e IA */}
+
           <div className="flex flex-col gap-4 rounded-2xl bg-white p-5 shadow-sm border border-slate-200/60">
+
             <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
+
               <FileText className="w-4 h-4 text-emerald-700" />
-              <span>Bitácora de Observaciones Técnicas</span>
+
+              <span>
+                Bitácora de Observaciones Técnicas
+              </span>
+
             </div>
 
             <Input
@@ -293,63 +679,155 @@ function MedicionesTerreno() {
               placeholder="Ej. Aplicar riego nocturno adicional..."
               value={observaciones}
               onChange={(e) => setObservaciones(e.target.value)}
+              disabled={loadingIA}
               className="h-10 rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-xs"
             />
 
             <Button
+
               onClick={obtenerRecomendacion}
-              disabled={!terrenoSeleccionado || !ultimaMedicion || loadingIA}
+
+              disabled={
+                !terrenoSeleccionado ||
+                !ultimaMedicion ||
+                loadingIA ||
+                loadingMediciones
+              }
+
               className="bg-emerald-700 hover:bg-emerald-800 h-10 text-white font-medium rounded-xl transition-colors shadow-sm text-xs"
+
             >
-              {loadingIA ? "Analizando terreno..." : "Generar recomendación IA"}
+
+              {
+                loadingIA
+                  ? "Analizando terreno..."
+                  : "Generar recomendación IA"
+              }
+
             </Button>
 
-            {errorIA && <p className="text-red-600 text-xs font-medium">{errorIA}</p>}
+            {errorIA && (
 
-            {/* Resultados del Diagnóstico IA */}
+              <p className="text-red-600 text-xs font-medium">
+                {errorIA}
+              </p>
+
+            )}
+
+            {/* Resultado de la IA */}
+
             {recomendacion && (
+
               <div className="mt-2 pt-3 border-t border-slate-100 space-y-3">
+
                 <div>
-                  <h3 className="mb-1 text-xs font-bold uppercase tracking-wider text-emerald-700">Diagnóstico IA</h3>
-                  <p className="font-semibold text-sm text-slate-800">{recomendacion.estado_general}</p>
+
+                  <h3 className="mb-1 text-xs font-bold uppercase tracking-wider text-emerald-700">
+
+                    Diagnóstico IA
+
+                  </h3>
+
+                  <p className="font-semibold text-sm text-slate-800">
+
+                    {recomendacion.estado_general}
+
+                  </p>
+
                 </div>
 
                 {recomendacion.alertas?.length > 0 && (
+
                   <div className="space-y-1.5 p-3 bg-red-50 rounded-xl border border-red-100">
+
                     {recomendacion.alertas.map((a, i) => (
-                      <p key={i} className="text-red-700 text-xs font-medium flex gap-1.5">
-                        <span>⚠</span> {a}
+
+                      <p
+                        key={i}
+                        className="text-red-700 text-xs font-medium flex gap-1.5"
+                      >
+
+                        <span>⚠</span>
+
+                        {a}
+
                       </p>
+
                     ))}
+
                   </div>
+
                 )}
 
                 {recomendacion.recomendaciones?.length > 0 && (
+
                   <div className="mt-2">
-                    <h4 className="font-semibold mb-2 text-slate-800 text-xs">Plan de Acción:</h4>
+
+                    <h4 className="font-semibold mb-2 text-slate-800 text-xs">
+
+                      Plan de Acción:
+
+                    </h4>
+
                     <ul className="space-y-2">
+
                       {recomendacion.recomendaciones.map((r, i) => (
-                        <li key={i} className="bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs">
+
+                        <li
+                          key={i}
+                          className="bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs"
+                        >
+
                           <div className="flex justify-between items-start mb-1">
-                            <span className="font-bold text-slate-800">{r.accion}</span>
-                            <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
-                              r.prioridad === 'alta' ? 'bg-red-100 text-red-700' :
-                              r.prioridad === 'media' ? 'bg-yellow-100 text-yellow-700' : 'bg-emerald-100 text-emerald-700'
-                            }`}>
-                              {r.prioridad}
+
+                            <span className="font-bold text-slate-800">
+
+                              {r.accion}
+
                             </span>
+
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
+                                r.prioridad === "alta"
+                                  ? "bg-red-100 text-red-700"
+                                  : r.prioridad === "media"
+                                  ? "bg-yellow-100 text-yellow-700"
+                                  : "bg-emerald-100 text-emerald-700"
+                              }`}
+                            >
+
+                              {r.prioridad}
+
+                            </span>
+
                           </div>
-                          <p className="text-slate-600 text-[11px] mt-0.5">{r.motivo}</p>
+
+                          <p className="text-slate-600 text-[11px] mt-0.5">
+
+                            {r.motivo}
+
+                          </p>
+
                         </li>
+
                       ))}
+
                     </ul>
+
                   </div>
+
                 )}
+
               </div>
+
             )}
+
           </div>
+
         </div>
+
       </div>
+
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { Pencil, Plus, AlertTriangle, Search, Package, PackageX, Wallet } from "lucide-react"
 import Scorecard from "../components/maquinaria/Scorecard"
-import { insumos as api, proveedores as proveedoresApi } from "../services/lecheria"
+import { insumos as api, proveedores as proveedoresApi, movimientosInsumo } from "../services/lecheria"
 import useCarga from "../lib/useCarga"
 import { clp } from "../lib/formato"
 import EstadoCarga from "../components/EstadoCarga"
@@ -19,6 +19,10 @@ export default function VistaComidas() {
   }, [])
   const { datos, cargando, error, recargar } = useCarga(cargarTodo, { items: [], proveedores: [] })
   const { items, proveedores } = datos
+
+  // Movimientos recientes: si la tabla no está disponible, la vista de productos sigue funcionando igual
+  const cargarMovimientos = useCallback(() => movimientosInsumo.ultimos(10).catch(() => []), [])
+  const { datos: movimientos } = useCarga(cargarMovimientos, [])
 
   const [q, setQ] = useState("")
   const [fCategoria, setFCategoria] = useState("")
@@ -105,6 +109,32 @@ export default function VistaComidas() {
                 )
               })}
               {filtrados.length === 0 && <tr><td colSpan={8} style={s.vacio}>No hay productos que coincidan.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {movimientos.length > 0 && (
+        <div className={tw.tableCard} style={{ marginTop: 16 }}>
+          <h3 style={{ ...s.title, fontSize: 15, padding: "12px 16px 0" }}>Últimos movimientos de inventario</h3>
+          <table className={tw.table}>
+            <thead>
+              <tr>{["Fecha", "Producto", "Cantidad", "Tipo", "Origen"].map((h) => <th key={h} className={tw.th}>{h}</th>)}</tr>
+            </thead>
+            <tbody>
+              {movimientos.map((m) => {
+                const ins = Array.isArray(m.insumos) ? m.insumos[0] : m.insumos
+                const c = Number(m.cantidad)
+                return (
+                  <tr key={m.id}>
+                    <td className={tw.td}>{new Date(m.created_at).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" })}</td>
+                    <td className={tw.td}>{ins?.nombre ?? "—"}</td>
+                    <td className={tw.td}>{c > 0 ? "+" : ""}{c.toLocaleString("es-CL")} {ins?.unidad ?? ""}</td>
+                    <td className={tw.td}>{m.tipo?.replace("_", " ")}</td>
+                    <td className={tw.td}>{m.origen === "telegram" ? "Telegram" : m.origen ?? "Web"}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

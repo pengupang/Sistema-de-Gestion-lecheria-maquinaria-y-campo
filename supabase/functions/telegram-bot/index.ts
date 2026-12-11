@@ -177,6 +177,7 @@ const AYUDA = `<b>Comandos</b>
 /diferencias [n] · lo que dice la factura vs lo que llegó
 /perdidas · plata perdida por faltantes
 /movimientos [n] · últimos movimientos de inventario
+/retiro CANTIDAD PRODUCTO · registrar un retiro de alimento (ej: /retiro 20 concentrado)
 
 <b>Facturas</b>
 📎 Envíame la foto o el PDF y lo guardo (en el pie de foto escribe el N° o el proveedor).
@@ -250,6 +251,11 @@ async function manejar(sb: Sb, chatId: string, texto: string) {
     if (!areas.includes("lecheria")) return enviar(chatId, "Tu usuario no tiene acceso a Lechería.")
     if (!resto[0]) return enviar(chatId, "Uso: /animal ARETE   (ej: /animal CL-0001)")
     return enviar(chatId, (await fichaAnimal(sb, empresaId, resto[0])) ?? "No encontré un animal con ese arete.")
+  }
+
+  if (cmd === "/retiro") {
+    if (!areas.includes("lecheria")) return enviar(chatId, "Tu usuario no tiene acceso a Lechería.")
+    return conCompras(chatId, () => retiroTexto(sb, empresaId, resto))
   }
 
   if (["/compras", "/diferencias", "/perdidas", "/movimientos", "/pendientes"].includes(cmd)) {
@@ -372,6 +378,48 @@ async function pendientesTexto(sb: Sb, emp: string) {
   }
   if (porRecibir?.length) bloques.push("<b>⏳ Compras por recibir</b> (falta contar)\n" + porRecibir.map(lineaCompra).join("\n"))
   return bloques.length ? bloques.join("\n\n") : "No hay nada pendiente ✅"
+}
+
+// ── Retiro de alimento desde el bot (PS-05) ─────────────────
+// /retiro CANTIDAD PRODUCTO  →  descuenta el stock y deja un movimiento "consumo" con origen "telegram",
+// que se ve en la web (Comidas) y en /movimientos.
+async function retiroTexto(sb: Sb, emp: string, args: string[]) {
+  const USO = "Uso: /retiro CANTIDAD PRODUCTO\nEj: /retiro 20 concentrado"
+  const cantidad = Number((args[0] ?? "").replace(",", "."))
+  const busca = args.slice(1).join(" ").trim()
+  if (!Number.isFinite(cantidad) || cantidad <= 0 || !busca) return USO
+
+  const { data, error } = await sb.from("insumos").select("id, nombre, stock, minimo, unidad")
+    .eq("empresa_id", emp).ilike("nombre", `%${busca.replace(/[%_\\]/g, "\\$&")}%`).order("nombre").limit(6)
+  if (error) throw error
+  if (!data?.length) return `No encontré ningún producto que se llame «${esc(busca)}». Revisa el nombre en la web (Comidas).`
+
+  const ins = data.find((i) => i.nombre.toLowerCase() === busca.toLowerCase()) ?? (data.length === 1 ? data[0] : null)
+  if (!ins) return "Encontré varios productos, escribe el nombre más completo:\n" + data.map((i) => `• ${esc(i.nombre)} (${num(i.stock)} ${esc(i.unidad)})`).join("\n")
+
+  const antes = Number(ins.stock)
+  if (cantidad > antes) return `No alcanza: de ${esc(ins.nombre)} quedan ${num(antes)} ${esc(ins.unidad)} y pediste ${num(cantidad)}.`
+
+  const { data: mov, error: eMov } = await sb.from("movimientos_insumo")
+    .insert({ empresa_id: emp, insumo_id: ins.id, tipo: "consumo", cantidad: -cantidad, origen: "telegram" })
+    .select("id").single()
+  if (eMov) throw eMov
+
+  // Si la base ya descuenta sola (trigger), el stock cambió; si no, lo descontamos aquí.
+  const { data: ahora, error: eRel } = await sb.from("insumos").select("stock").eq("id", ins.id).eq("empresa_id", emp).single()
+  if (eRel) throw eRel
+  let despues = Number(ahora.stock)
+  if (despues === antes) {
+    despues = antes - cantidad
+    const { error: eUp } = await sb.from("insumos").update({ stock: despues }).eq("id", ins.id).eq("empresa_id", emp).eq("stock", antes)
+    if (eUp) {
+      await sb.from("movimientos_insumo").delete().eq("id", mov.id) // no dejamos un movimiento sin descuento
+      throw eUp
+    }
+  }
+
+  return `✅ <b>Retiro registrado</b>\n• ${esc(ins.nombre)}: −${num(cantidad)} ${esc(ins.unidad)}\nStock: ${num(antes)} → ${num(despues)} ${esc(ins.unidad)}` +
+    (despues <= Number(ins.minimo) ? `\n⚠️ Quedó en o bajo el mínimo (${num(ins.minimo)}).` : "")
 }
 
 // ── Facturas: el bot guarda fotos/PDF en Supabase Storage ───

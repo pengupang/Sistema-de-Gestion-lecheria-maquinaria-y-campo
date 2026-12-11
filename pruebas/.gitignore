@@ -1,0 +1,6 @@
+# Archivos locales de las pruebas automáticas (no se suben)
+.env.test
+.estado.json
+evidencias/
+reporte/
+resultados/

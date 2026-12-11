@@ -80,3 +80,15 @@ export { check }
 
 // Texto para mostrar un animal en listas y selects
 export const etiquetaAnimal = (a) => (a ? (a.nombre ? `${a.arete} · ${a.nombre}` : a.arete) : "—")
+
+// Últimos movimientos de inventario (retiros, compras, ajustes). Los retiros del bot llegan con origen "telegram".
+export const movimientosInsumo = {
+  ultimos: async (n = 10) =>
+    check(
+      await supabase
+        .from("movimientos_insumo")
+        .select("id, tipo, cantidad, origen, created_at, insumos(nombre, unidad)")
+        .order("created_at", { ascending: false })
+        .limit(n)
+    ),
+}
