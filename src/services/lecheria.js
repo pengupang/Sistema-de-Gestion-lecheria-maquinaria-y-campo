@@ -87,8 +87,18 @@ export const movimientosInsumo = {
     check(
       await supabase
         .from("movimientos_insumo")
-        .select("id, tipo, cantidad, origen, created_at, insumos(nombre, unidad)")
+        .select("*, insumos(nombre, unidad)")
         .order("created_at", { ascending: false })
         .limit(n)
     ),
+}
+
+// Avisa cuando entra un movimiento nuevo (por ejemplo, un retiro desde Telegram).
+// Requiere Realtime activado para movimientos_insumo; si no, el panel igual funciona con "Actualizar".
+export function escucharMovimientos(alLlegar) {
+  const canal = supabase
+    .channel("movimientos-insumo")
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "movimientos_insumo" }, alLlegar)
+    .subscribe()
+  return () => supabase.removeChannel(canal)
 }
