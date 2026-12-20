@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabase"
 import { useAuth } from "../context/AuthContext"
 import { destinoPorRol } from "../lib/roles"
 import SelectorEmpresa from "../components/SelectorEmpresa"
+import RakinIcono from "@/components/ui/RakinIcono"
 
 export default function PortalAcceso() {
   const navigate = useNavigate()
@@ -73,13 +74,15 @@ export default function PortalAcceso() {
 
         <div className="px-6 py-16 md:py-0" style={styles.content}>
 
+          <div className="w-14 h-14 mb-6">
+  <RakinIcono variante="maquinarias" />
+</div>
           <span style={styles.eyebrowLeft}>
             Sistema de gestión
           </span>
 
-          <h1 style={styles.titleLeft}>
-            Arriendo de{" "}
-            Maquinaria
+          <h1  className="lg:whitespace-nowrap" style={styles.titleLeft}>
+            Rakin Maquinarias
           </h1>
 
           <p style={styles.desc}>
@@ -114,13 +117,15 @@ export default function PortalAcceso() {
       >
 
         <div className="px-6 py-16 md:py-0" style={styles.content}>
-
+          <div className="w-14 h-14 mb-6">
+  <RakinIcono />
+</div>
           <span style={styles.eyebrowRight}>
             Inventario y campo
           </span>
 
           <h1 style={styles.titleRight}>
-            Lechería
+            Rakin
           </h1>
 
           <p style={styles.desc}>

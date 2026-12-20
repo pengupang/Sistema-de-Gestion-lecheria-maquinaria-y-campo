@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext"
 import { destinoPara, normalizarContexto } from "../lib/roles"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Lock } from "lucide-react"
+import rakinLogo from "@/assets/rakin-logo.svg"
 
 export default function Login() {
   const [usuario, setUsuario] = useState("")
@@ -69,17 +69,16 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 p-6">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1F6F5C] via-[#1A5C4C] to-[#123F35] p-6">
       <form
         onSubmit={handleSubmit}
         className="flex flex-col gap-5 bg-white p-8 rounded-3xl shadow-2xl border border-slate-200/60 w-full max-w-md"
       >
         <div className="flex flex-col items-center text-center mb-2">
-          <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center mb-3 shadow-inner">
-            <Lock className="w-7 h-7" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-800">Sistema de gestión</h1>
-          <p className="text-sm text-slate-500 mt-1">Inicia sesión en tu cuenta</p>
+          
+            <img src={rakinLogo} alt="Rakin" className="h-14 w-auto mb-2" />
+            <p className="text-sm text-slate-500">Inicia sesión en tu cuenta</p>
+          
         </div>
 
         <div className="space-y-4">
@@ -120,7 +119,7 @@ export default function Login() {
 
         <Button
           type="submit"
-          className="h-11 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-medium transition-colors shadow-sm"
+          className="h-11 rounded-xl bg-[#1F6F5C] hover:bg-[#185A4A] text-white font-medium transition-colors shadow-sm"
           disabled={loading}
         >
           {loading ? "Ingresando..." : "Entrar a la plataforma"}

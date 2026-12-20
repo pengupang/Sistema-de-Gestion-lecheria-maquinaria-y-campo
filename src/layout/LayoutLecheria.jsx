@@ -1,5 +1,6 @@
 import { Leaf, ShoppingBasket, Truck, CalendarDays, PieChart, LayoutDashboard, PawPrint, Stethoscope, GitBranch, ClipboardPlus, Activity, StickyNote } from "lucide-react"
 import LayoutModulo from "./LayoutModulo"
+import RakinIcono from "@/components/ui/RakinIcono"
 
 const navItems = [
   { label: "Dashboard", icon: LayoutDashboard, path: "/lecheria/dashboard" },
@@ -22,7 +23,7 @@ const atajos = ["/lecheria/dashboard", "/lecheria/mediciones", "/lecheria/comida
 const tema = {
   fondo: "bg-[#F0F7F2]",
   sidebar: "bg-[#1E3128]",
-  logo: "bg-[#3D6B4F]",
+  logo: "bg-transparent",
   bordeActivo: "border-[#6FCF97]",
   texto: "text-[#8AC4A0]",
   icono: "text-[#6A9B7A]",
@@ -30,5 +31,5 @@ const tema = {
 }
 
 export default function LayoutLecheria() {
-  return <LayoutModulo modulo="lecheria" nombre="Lechería" Icono={Leaf} navItems={navItems} tema={tema} atajos={atajos} />
+  return <LayoutModulo modulo="lecheria" nombre="Rakin" Icono= {RakinIcono} navItems={navItems} tema={tema} atajos={atajos} />
 }
