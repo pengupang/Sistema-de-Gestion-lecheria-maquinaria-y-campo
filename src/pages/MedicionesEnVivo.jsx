@@ -18,8 +18,8 @@ const VARIABLES = [
 // Umbrales REFERENCIALES para camas de terneros: ajustarlos con la referencia de INIA cuando la tengan.
 const UMBRALES = {
   humedad_ambiente: { max: 80 },
-  humedad_suelo: { max: 70 },
-  temperatura_ambiente: { min: 5, max: 30 },
+  humedad_suelo: { max: 35 },
+  temperatura_ambiente: { min: 10, max: 23 },
 }
 const fueraDeRango = (campo, v) => {
   const u = UMBRALES[campo]
@@ -221,7 +221,7 @@ export default function MedicionesEnVivo() {
         </div>
       )}
       <p style={{ ...s.sub, margin: 0, fontSize: 11.5 }}>
-        Los rangos marcados en amarillo son referenciales (humedad ambiente &gt; 80 %, humedad de cama &gt; 70 %, temperatura fuera de 5–30 °C).
+        Los rangos marcados en amarillo son referenciales (humedad ambiente &gt; 80 %, humedad de cama &gt; 35 %, temperatura fuera de 10–23 °C).
       </p>
     </div>
   )
